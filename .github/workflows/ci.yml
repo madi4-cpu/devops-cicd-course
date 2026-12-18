@@ -1,0 +1,102 @@
+﻿name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Python lint
+        run: |
+          pip install ruff
+          ruff check backend
+      - name: Frontend lint & format
+        working-directory: frontend
+        run: |
+          npm ci
+          npx eslint .
+          npx prettier --check .
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: mypy
+        run: |
+          pip install mypy
+          mypy backend
+      - name: tsc --noEmit
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc --noEmit
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: pytest with coverage >= 60%
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt pytest pytest-cov
+          pytest --cov=app --cov-fail-under=60
+      - name: vitest
+        working-directory: frontend
+        run: |
+          npm ci
+          npx vitest run
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: app_test
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: app
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pytest integration
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://app:app@localhost:5432/app_test
+        run: |
+          pip install -r requirements.txt pytest
+          pytest -m integration
